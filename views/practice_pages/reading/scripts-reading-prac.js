@@ -1127,15 +1127,44 @@ function getSafeRanges(dangerous) {
 // hightlight button logic //
 
 
+function calculateReadingBand(score, total) {
+  if (!total || total <= 0) return "0.0";
+  const raw = parseInt(score, 10) || 0;
+  const r = total === 40 ? raw : Math.round((raw / total) * 40);
+  if (r >= 39) return "9.0";
+  if (r >= 37) return "8.5";
+  if (r >= 35) return "8.0";
+  if (r >= 33) return "7.5";
+  if (r >= 30) return "7.0";
+  if (r >= 27) return "6.5";
+  if (r >= 23) return "6.0";
+  if (r >= 19) return "5.5";
+  if (r >= 15) return "5.0";
+  if (r >= 13) return "4.5";
+  if (r >= 10) return "4.0";
+  if (r >= 8) return "3.5";
+  if (r >= 6) return "3.0";
+  if (r >= 4) return "2.5";
+  if (r >= 2) return "2.0";
+  return "1.0";
+}
+
 function showScore(score, total){
   const scoreDiv = document.getElementById("user-score");
   const totalDiv = document.getElementById("total-questions");
+  const bandDiv = document.getElementById("user-band");
 
-  scoreDiv.textContent = score;
-  totalDiv.textContent = total;
+  if (scoreDiv) scoreDiv.textContent = score;
+  if (totalDiv) totalDiv.textContent = total;
+  if (bandDiv) bandDiv.textContent = calculateReadingBand(score, total);
 
   const scoreContainer = document.getElementById("score-container");
-  scoreContainer.style.display = "block";
+  if (scoreContainer) scoreContainer.style.display = "inline-flex";
+
+  // Hide unnecessary elements in preview mode to save top bar space
+  document.querySelectorAll('.navbar-right .bi-wifi, .navbar-right .bi-journal-text').forEach((el) => {
+    el.style.display = 'none';
+  });
 }
 
 

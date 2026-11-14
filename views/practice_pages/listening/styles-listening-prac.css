@@ -1446,23 +1446,49 @@ label.wrong-answer-highlight {
   gap: 10px;
 }
 
-/* Your existing Score Card styling is fine, just ensure it has visibility */
+/* High-Contrast Score & Band Card */
 .nav-score-card {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  background-color: rgba(0, 0, 0, 0.15); /* Slightly darker for better visibility */
-  padding: 6px 18px;
+  background: #ffffff;
+  padding: 4px 10px;
   border-radius: 50px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff; /* Changed to white for better contrast on teal */
+  border: 1.5px solid #0f766e;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
 }
 
-.score-label {
-  font-size: 10px;
-  font-weight: bold;
-  text-transform: uppercase;
-  color: rgba(0, 0, 0, 0.8);
+.score-badge-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.score-pill {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e293b;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.score-pill strong {
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.band-pill {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+  padding: 3px 12px;
+  border-radius: 20px;
+  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.35);
+  letter-spacing: 0.3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 
