@@ -10,6 +10,8 @@ const AddAdmin = require("../models/admin_orgs");
 const { loginUser } = require("../controllers/authController");
 const adminAuth = require("../middleware/adminAuthMiddleware");
 const { default: mongoose } = require("mongoose");
+const { calculateBand, calculateOverallBand } = require("../services/ieltsCalculator");
+const { evaluateIeltsWriting } = require("../services/aiEvaluationService");
 
 function generateRandomStrings(number) {
   const chars =
@@ -243,12 +245,99 @@ router.get("/candidate_mock_data", async (req, res) => {
   if (req.session.candidate) {
     const candidateData = await User.findOne({
       passcode: req.session.candidate.candidate_pass,
-    });
+    }).lean();
     if (!candidateData) {
       res.status(400).send("Error receiving data");
     } else {
+      const mockInfo = (candidateData.mockInformation && candidateData.mockInformation[0]) || {};
+      const lRaw = (mockInfo.listening && mockInfo.listening.score) || 0;
+      const rRaw = (mockInfo.reading && mockInfo.reading.score) || 0;
+      const lBand = calculateBand(lRaw, "LIS", "ACADEMIC");
+      const rBand = calculateBand(rRaw, "REA", "ACADEMIC");
+      const wBand = (mockInfo.writing && mockInfo.writing.band) || 0;
+      const sBand = mockInfo.speakingBand || (candidateData.speakingScores && candidateData.speakingScores[0]) || null;
+      const { overallBand, cefrLevel } = calculateOverallBand(lBand, rBand, wBand, sBand);
+
+      candidateData.computedBands = {
+        listeningBand: lBand,
+        readingBand: rBand,
+        writingBand: wBand,
+        speakingBand: sBand,
+        overallBand,
+        cefrLevel
+      };
       res.json(candidateData);
     }
+  }
+});
+
+// Classic Admin Panel: Real AI Writing Evaluation Endpoint (Free Gemini AI)
+router.post("/ai_evaluate_writing", async (req, res) => {
+  try {
+    if (!req.session || (!req.session.admin && !req.session.candidate)) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    const passcode = req.body.passcode || (req.session.candidate && req.session.candidate.candidate_pass);
+    if (!passcode) {
+      return res.status(400).json({ error: "Candidate passcode is missing." });
+    }
+
+    const user = await User.findOne({ passcode });
+    if (!user) {
+      return res.status(404).json({ error: "Candidate record not found." });
+    }
+
+    const mockInfo = (user.mockInformation && user.mockInformation[0]) || {};
+    const wInputs = (mockInfo.writing && mockInfo.writing.writingInputs) || {};
+    const task1Text = wInputs["part-1"] || "";
+    const task2Text = wInputs["part-2"] || "";
+
+    if (!task1Text && !task2Text) {
+      return res.status(400).json({ error: "Candidate has not submitted any writing response for this test." });
+    }
+
+    const aiResult = await evaluateIeltsWriting({
+      task1Text,
+      task2Text,
+      mockID: mockInfo.mockID || "Academic Mock Exam"
+    });
+
+    if (!user.mockInformation) user.mockInformation = [{}];
+    if (!user.mockInformation[0].writing) user.mockInformation[0].writing = {};
+
+    user.mockInformation[0].writing.band = aiResult.finalWritingBand;
+    user.mockInformation[0].task1Feedback = aiResult.task1.detailed_feedback;
+    user.mockInformation[0].task2Feedback = aiResult.task2.detailed_feedback;
+    user.mockInformation[0].teacherRecommendation = aiResult.teacherRecommendation;
+
+    const lRaw = (mockInfo.listening && mockInfo.listening.score) || 0;
+    const rRaw = (mockInfo.reading && mockInfo.reading.score) || 0;
+    const lBand = calculateBand(lRaw, "LIS", "ACADEMIC");
+    const rBand = calculateBand(rRaw, "REA", "ACADEMIC");
+    const wBand = aiResult.finalWritingBand;
+    const sBand = mockInfo.speakingBand || (user.speakingScores && user.speakingScores[0]) || null;
+    const { overallBand, cefrLevel } = calculateOverallBand(lBand, rBand, wBand, sBand);
+
+    user.markModified("mockInformation");
+    await user.save();
+
+    return res.json({
+      success: true,
+      listeningBand: lBand,
+      readingBand: rBand,
+      writingBand: wBand,
+      speakingBand: sBand,
+      overallBand,
+      cefrLevel,
+      task1Feedback: aiResult.task1.detailed_feedback,
+      task2Feedback: aiResult.task2.detailed_feedback,
+      teacherRecommendation: aiResult.teacherRecommendation,
+      aiResult
+    });
+  } catch (err) {
+    console.error("Classic Admin AI Evaluation Error:", err);
+    return res.status(500).json({ error: err.message });
   }
 });
 

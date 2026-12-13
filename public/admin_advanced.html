@@ -1016,9 +1016,18 @@
         <div id="trfPreviewContainer" class="trf-preview-container">
           <!-- Live Preview rendered here -->
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-top:10px; border-top:1px solid var(--border-glass);">
-          <div style="font-size:0.85rem; color:var(--text-muted);">Print-Ready 2-Page Official Assessment Report</div>
-          <div style="display:flex; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding-top:12px; border-top:1px solid var(--border-glass);">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <label style="font-size:0.83rem; font-weight:700; color:var(--uka-navy); display:flex; align-items:center; gap:6px; margin:0;">
+              <span>📱 Candidate WhatsApp:</span>
+              <input type="text" id="trfPhoneInput" style="padding:4px 8px; border-radius:6px; border:1.5px solid var(--border-glass); font-family:var(--font-code); font-weight:700; width:155px; font-size:0.82rem;" placeholder="01XXXXXXXXX" title="Candidate WhatsApp Phone Number" />
+            </label>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn-exec btn-exec-warning btn-xs" id="trfAiEvaluateBtn" onclick="triggerAiEvaluationFromTrfModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span id="trfAiEvaluateBtnText">⚡ Evaluate Writing with AI</span>
+            </button>
             <button class="btn-exec btn-exec-whatsapp btn-xs" id="trfShareWhatsAppBtn">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
               Share Result on WhatsApp
@@ -1046,7 +1055,11 @@
             <h4 id="ansCandName" style="color:var(--uka-navy); font-weight:800; font-size:1.15rem;">-</h4>
             <p id="ansMeta" style="font-size:0.85rem; color:var(--text-muted);"></p>
           </div>
-          <div style="display:flex; gap:8px;">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <label style="font-size:0.83rem; font-weight:700; color:var(--uka-navy); display:flex; align-items:center; gap:6px; margin:0;">
+              <span>📱 WhatsApp:</span>
+              <input type="text" id="ansPhoneInput" style="padding:4px 8px; border-radius:6px; border:1.5px solid var(--border-glass); font-family:var(--font-code); font-weight:700; width:145px; font-size:0.82rem;" placeholder="01XXXXXXXXX" title="Candidate WhatsApp Phone Number" />
+            </label>
             <button class="btn-exec btn-exec-primary btn-xs" id="btnRunAiAnsModal" onclick="triggerAiEvaluationFromAnsModal()">
               ⚡ Run AI Evaluation
             </button>
@@ -1304,6 +1317,118 @@
     let currentAnsRecord = null;
     let searchDebounceTimer = null;
 
+    // Live Single-Source-of-Truth Stores (Prevents stale JSON snapshots in buttons/modals)
+    const candidatesStore = new Map();
+    const resultsStore = new Map();
+
+    function upsertResultStore(r, fallbackName, fallbackPhone) {
+      if (!r || !r.userDocId) return r;
+      const key = String(r.userDocId);
+      const existing = resultsStore.get(key) || {};
+      const merged = {
+        ...existing,
+        ...r,
+        name: (r.name && r.name !== 'undefined') ? r.name : (fallbackName || existing.name || 'Candidate'),
+        phone: (r.phone && r.phone !== 'undefined') ? r.phone : (fallbackPhone || existing.phone || '')
+      };
+      resultsStore.set(key, merged);
+      return merged;
+    }
+
+    function syncRecordEverywhere(userDocId, updates) {
+      const key = String(userDocId);
+      const existing = resultsStore.get(key) || {};
+      const merged = { ...existing, ...updates, userDocId: key };
+      resultsStore.set(key, merged);
+
+      // 1. Update activeCandObj & candidatesStore
+      if (activeCandObj && activeCandObj.results) {
+        const idx = activeCandObj.results.findIndex(x => String(x.userDocId) === key);
+        if (idx !== -1) {
+          activeCandObj.results[idx] = { ...activeCandObj.results[idx], ...updates };
+        }
+      }
+      candidatesStore.forEach(cand => {
+        if (cand && cand.results) {
+          const idx = cand.results.findIndex(x => String(x.userDocId) === key);
+          if (idx !== -1) {
+            cand.results[idx] = { ...cand.results[idx], ...updates };
+          }
+        }
+      });
+
+      // 2. Update currentAnsRecord & currentTrfData
+      if (currentAnsRecord && String(currentAnsRecord.userDocId) === key) {
+        Object.assign(currentAnsRecord, updates);
+      }
+      if (currentTrfData && currentTrfData.r && String(currentTrfData.r.userDocId) === key) {
+        Object.assign(currentTrfData.r, updates);
+      }
+
+      // 3. Update visible DOM cells in Recent Results table & Candidate Modal table
+      const wriVal = (merged.writingBand !== null && merged.writingBand !== undefined && Number(merged.writingBand) > 0)
+        ? Number(merged.writingBand).toFixed(1) : '-';
+      const spkVal = (merged.speakingBand !== null && merged.speakingBand !== undefined && merged.speakingBand !== '')
+        ? Number(merged.speakingBand).toFixed(1) : '-';
+      const overVal = (merged.overallBand !== null && merged.overallBand !== undefined && Number(merged.overallBand) > 0)
+        ? Number(merged.overallBand).toFixed(1) : '-';
+
+      const resWri = document.getElementById(`res-wri-${key}`);
+      if (resWri) resWri.innerHTML = `<strong>${wriVal}</strong>`;
+      const resOver = document.getElementById(`res-over-${key}`);
+      if (resOver) resOver.innerHTML = `<span class="badge-band">${overVal}</span>`;
+      const resSpk = document.getElementById(`res-spk-${key}`);
+      if (resSpk) {
+        resSpk.innerHTML = spkVal !== '-'
+          ? `<strong style="color:var(--uka-emerald); cursor:pointer;" title="Click to edit score" onclick="openScoreModalById('${key}')">${spkVal} ✎</strong>`
+          : `<button class="btn-xs btn-exec-outline" onclick="openScoreModalById('${key}')">+ Score</button>`;
+      }
+
+      const modWri = document.getElementById(`modal-wri-${key}`);
+      if (modWri) modWri.innerHTML = `<strong>${wriVal}</strong>`;
+      const modOver = document.getElementById(`modal-over-${key}`);
+      if (modOver) modOver.innerHTML = `<span class="badge-band">${overVal}</span>`;
+      const modSpk = document.getElementById(`modal-spk-${key}`);
+      if (modSpk) {
+        modSpk.innerHTML = spkVal !== '-'
+          ? `<strong style="color:var(--uka-cyan-dark); cursor:pointer;" title="Click to edit score" onclick="openScoreModalById('${key}')">${spkVal} ✎</strong>`
+          : `<button class="btn-xs btn-exec-outline" onclick="openScoreModalById('${key}')">+ Score</button>`;
+      }
+
+      return merged;
+    }
+
+    function openCandModalById(candidateID) {
+      const cand = candidatesStore.get(candidateID);
+      if (cand) openCandModal(cand);
+    }
+
+    function shareWhatsAppCredentialsById(candidateID) {
+      const cand = candidatesStore.get(candidateID);
+      if (cand) shareWhatsAppCredentials(cand);
+    }
+
+    function showTrfById(userDocId) {
+      const r = resultsStore.get(String(userDocId));
+      if (!r) return alert("Result record not found.");
+      const name = r.name || (activeCandObj && activeCandObj.name) || 'Candidate';
+      const phone = r.phone || (activeCandObj && activeCandObj.phone) || '';
+      showTrfPreviewModal(r, name, phone);
+    }
+
+    function showAnswersById(userDocId) {
+      const r = resultsStore.get(String(userDocId));
+      if (!r) return alert("Result record not found.");
+      const name = r.name || (activeCandObj && activeCandObj.name) || 'Candidate';
+      const phone = r.phone || (activeCandObj && activeCandObj.phone) || '';
+      showAnswersMistakesModal(r, name, phone);
+    }
+
+    function openScoreModalById(userDocId) {
+      const r = resultsStore.get(String(userDocId)) || null;
+      openScoreModal(userDocId, r);
+    }
+
     // Pagination State
     let currentCandPage = 1;
     let totalCandPages = 1;
@@ -1412,10 +1537,16 @@
 
       try {
         const url = `/admin_advanced/candidates_list?page=${page}&limit=10${query ? `&q=${encodeURIComponent(query)}` : ''}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { cache: 'no-store' });
         const data = await res.json();
 
         const candidates = data.candidates || (Array.isArray(data) ? data : []);
+        candidates.forEach(c => {
+          candidatesStore.set(c.candidateID, c);
+          if (c.results && Array.isArray(c.results)) {
+            c.results.forEach(r => upsertResultStore(r, c.name, c.phone));
+          }
+        });
         const total = data.total !== undefined ? data.total : candidates.length;
         totalCandPages = data.totalPages || Math.ceil(total / 10) || 1;
 
@@ -1439,7 +1570,7 @@
             <td><strong style="font-family:var(--font-code); color:var(--uka-navy);">${c.candidateID}</strong></td>
             <td><strong>${escapeHtml(c.name)}</strong></td>
             <td>
-              <a href="https://wa.me/88${cleanPhone(c.phone)}" target="_blank" style="color:var(--uka-emerald); font-family:var(--font-code); text-decoration:none; font-weight:700;">
+              <a href="${cleanPhone(c.phone) ? 'https://wa.me/' + cleanPhone(c.phone) : 'javascript:void(0)'}" target="${cleanPhone(c.phone) ? '_blank' : '_self'}" style="color:var(--uka-emerald); font-family:var(--font-code); text-decoration:none; font-weight:700;">
                 ${escapeHtml(c.phone || 'N/A')}
               </a>
             </td>
@@ -1451,8 +1582,8 @@
             <td><strong style="font-family:var(--font-code);">${c.results.length}</strong></td>
             <td>
               <div style="display:flex; gap:6px;">
-                <button class="btn-xs btn-exec-outline" onclick='openCandModal(${JSON.stringify(c).replace(/'/g, "&apos;")})'>View Details</button>
-                <button class="btn-xs btn-exec-whatsapp" onclick='shareWhatsAppCredentials(${JSON.stringify(c).replace(/'/g, "&apos;")})'>WhatsApp</button>
+                <button class="btn-xs btn-exec-outline" onclick="openCandModalById('${c.candidateID}')">View Details</button>
+                <button class="btn-xs btn-exec-whatsapp" onclick="shareWhatsAppCredentialsById('${c.candidateID}')">WhatsApp</button>
               </div>
             </td>
           </tr>
@@ -1515,7 +1646,9 @@
       if (!cand.results || cand.results.length === 0) {
         resBody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:1rem;">No mock tests submitted yet.</td></tr>';
       } else {
-        resBody.innerHTML = cand.results.map(r => `
+        resBody.innerHTML = cand.results.map(rawR => {
+          const r = upsertResultStore(rawR, cand.name, cand.phone);
+          return `
           <tr id="modal-res-row-${r.userDocId}">
             <td><strong>${r.mockID}</strong></td>
             <td>${new Date(r.time).toLocaleDateString()}</td>
@@ -1524,19 +1657,20 @@
             <td id="modal-wri-${r.userDocId}"><strong>${r.writingBand ? r.writingBand.toFixed(1) : '-'}</strong></td>
             <td id="modal-spk-${r.userDocId}">
               ${r.speakingBand !== null && r.speakingBand !== undefined
-                ? `<strong style="color:var(--uka-cyan-dark); cursor:pointer;" title="Click to edit score" onclick='openScoreModal("${r.userDocId}", ${JSON.stringify(r).replace(/'/g, "&apos;")})'>${r.speakingBand.toFixed(1)} ✎</strong>`
-                : `<button class="btn-xs btn-exec-outline" onclick='openScoreModal("${r.userDocId}", ${JSON.stringify(r).replace(/'/g, "&apos;")})'>+ Score</button>`
+                ? `<strong style="color:var(--uka-cyan-dark); cursor:pointer;" title="Click to edit score" onclick="openScoreModalById('${r.userDocId}')">${r.speakingBand.toFixed(1)} ✎</strong>`
+                : `<button class="btn-xs btn-exec-outline" onclick="openScoreModalById('${r.userDocId}')">+ Score</button>`
               }
             </td>
             <td id="modal-over-${r.userDocId}"><span class="badge-band">${r.overallBand ? r.overallBand.toFixed(1) : '-'}</span></td>
             <td>
               <div style="display:flex; gap:4px;">
-                <button class="btn-xs btn-exec-primary" onclick='showTrfPreviewModal(${JSON.stringify(r).replace(/'/g, "&apos;")}, "${cand.name}", "${cand.phone}")'>Show TRF</button>
-                <button class="btn-xs btn-exec-outline" onclick='showAnswersMistakesModal(${JSON.stringify(r).replace(/'/g, "&apos;")}, "${cand.name}", "${cand.phone}")'>Mistakes / Writing</button>
+                <button class="btn-xs btn-exec-primary" onclick="showTrfById('${r.userDocId}')">Show TRF</button>
+                <button class="btn-xs btn-exec-outline" onclick="showAnswersById('${r.userDocId}')">Mistakes / Writing</button>
               </div>
             </td>
           </tr>
-        `).join('');
+        `;
+        }).join('');
       }
 
       document.getElementById('candidateModal').classList.add('active');
@@ -1669,12 +1803,22 @@
       if (!cand) return;
       const readyPass = (cand.passcodes || [])
         .filter(p => p.status !== 'USED')
-        .map(p => `• Passcode: *${p.passcode}* (${p.level} Test)\n  _Quick Entry:_ ${cand.candidateID} ${p.passcode}`)
+        .map(p => `- Passcode: *${p.passcode}* (${p.level} Test)\n  Quick Entry: ${cand.candidateID} ${p.passcode}`)
         .join('\n\n');
 
-      const msg = `Hello *${cand.name}*,\n\nWelcome to *UKA Technical IELTS Mock Assessment*!\nHere are your login credentials for the exam portal:\n\n👤 *Candidate ID:* ${cand.candidateID}\n🔑 *One-Time Test Passcodes:*\n${readyPass || 'All passcodes have been used. Contact admin for additional passes.'}\n\n👉 *Take Your Mock Test Here:* ${window.location.origin}/mocks.html\n\n💡 *Tip:* You can copy your ID & Passcode together and paste it once directly into the Candidate ID box!\n\nBest wishes,\n*UKA Technical Institute*`;
+      const msg = `Hello *${cand.name}*,\n\nWelcome to *UKA Technical IELTS Mock Assessment*!\nHere are your login credentials for the exam portal:\n\n*Candidate ID:* ${cand.candidateID}\n*One-Time Test Passcodes:*\n${readyPass || 'All passcodes have been used. Contact admin for additional passes.'}\n\n*Take Your Mock Test Here:* ${window.location.origin}/mocks.html\n\n*Tip:* You can copy your ID & Passcode together and paste it once directly into the Candidate ID box!\n\nBest wishes,\n*UKA Technical Institute*`;
 
-      const url = `https://wa.me/88${cleanPhone(cand.phone)}?text=${encodeURIComponent(msg)}`;
+      let p = cleanPhone(cand.phone);
+      if (!p) {
+        const entered = prompt("Enter Candidate's WhatsApp Phone Number (e.g. 017XXXXXXXX):", "");
+        if (!entered) return;
+        p = cleanPhone(entered);
+      }
+
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      const url = isMobile
+        ? `https://api.whatsapp.com/send?phone=${p}&text=${encodeURIComponent(msg)}`
+        : `https://web.whatsapp.com/send?phone=${p}&text=${encodeURIComponent(msg)}`;
       window.open(url, '_blank');
     }
 
@@ -1687,10 +1831,11 @@
       }
 
       try {
-        const res = await fetch(`/admin_advanced/recent_results?page=${page}&limit=10`);
+        const res = await fetch(`/admin_advanced/recent_results?page=${page}&limit=10`, { cache: 'no-store' });
         const data = await res.json();
 
         const results = data.results || (Array.isArray(data) ? data : []);
+        results.forEach(r => upsertResultStore(r, r.name, r.phone));
         const total = data.total !== undefined ? data.total : results.length;
         totalResPages = data.totalPages || Math.ceil(total / 10) || 1;
 
@@ -1721,15 +1866,15 @@
             <td id="res-wri-${r.userDocId}"><strong>${r.writingBand ? r.writingBand.toFixed(1) : '-'}</strong></td>
             <td id="res-spk-${r.userDocId}">
               ${r.speakingBand !== null && r.speakingBand !== undefined
-                ? `<strong style="color:var(--uka-emerald); cursor:pointer;" title="Click to edit score" onclick='openScoreModal("${r.userDocId}", ${JSON.stringify(r).replace(/'/g, "&apos;")})'>${r.speakingBand.toFixed(1)} ✎</strong>`
-                : `<button class="btn-xs btn-exec-outline" onclick='openScoreModal("${r.userDocId}", ${JSON.stringify(r).replace(/'/g, "&apos;")})'>+ Score</button>`
+                ? `<strong style="color:var(--uka-emerald); cursor:pointer;" title="Click to edit score" onclick="openScoreModalById('${r.userDocId}')">${r.speakingBand.toFixed(1)} ✎</strong>`
+                : `<button class="btn-xs btn-exec-outline" onclick="openScoreModalById('${r.userDocId}')">+ Score</button>`
               }
             </td>
             <td id="res-over-${r.userDocId}"><span class="badge-band">${r.overallBand ? r.overallBand.toFixed(1) : '-'}</span></td>
             <td>
               <div style="display:flex; gap:6px;">
-                <button class="btn-xs btn-exec-primary" onclick='showTrfPreviewModal(${JSON.stringify(r).replace(/'/g, "&apos;")}, "${r.name}", "${r.phone}")'>Show TRF</button>
-                <button class="btn-xs btn-exec-outline" onclick='showAnswersMistakesModal(${JSON.stringify(r).replace(/'/g, "&apos;")}, "${r.name}", "${r.phone}")'>Mistakes / Writing</button>
+                <button class="btn-xs btn-exec-primary" onclick="showTrfById('${r.userDocId}')">Show TRF</button>
+                <button class="btn-xs btn-exec-outline" onclick="showAnswersById('${r.userDocId}')">Mistakes / Writing</button>
               </div>
             </td>
           </tr>
@@ -1748,16 +1893,40 @@
 
     // 1. Show TRF Preview in Modal (Full 2-Page Official British Council & UKA TRF)
     function showTrfPreviewModal(r, name, phone) {
-      currentTrfData = { r, name, phone };
+      const candidateName = (name && name !== 'undefined') ? name : (r.name || 'Candidate');
+      const resolvedPhone = (phone && phone !== 'undefined') ? phone : (r.phone || '');
+      currentTrfData = { r, name: candidateName, phone: resolvedPhone };
 
-      document.getElementById('trfModalTitle').innerText = `Official Test Report Form (TRF) - ${name} (${r.mockID})`;
+      // Pre-fill WhatsApp phone input in footer
+      const pInput = document.getElementById('trfPhoneInput');
+      if (pInput) {
+        pInput.value = resolvedPhone;
+      }
+
+      document.getElementById('trfModalTitle').innerText = `Official Test Report Form (TRF) - ${candidateName} (${r.mockID})`;
 
       const lBand = r.listeningBand ? parseFloat(r.listeningBand).toFixed(1) : '-';
       const rBand = r.readingBand ? parseFloat(r.readingBand).toFixed(1) : '-';
-      const wBand = r.writingBand ? parseFloat(r.writingBand).toFixed(1) : '-';
-      const sBand = r.speakingBand !== null && r.speakingBand !== undefined ? parseFloat(r.speakingBand).toFixed(1) : '-';
+      const wBand = (r.writingBand !== null && r.writingBand !== undefined && r.writingBand !== "") ? parseFloat(r.writingBand).toFixed(1) : '-';
+      const sBand = (r.speakingBand !== null && r.speakingBand !== undefined) ? parseFloat(r.speakingBand).toFixed(1) : '-';
       const over = r.overallBand ? parseFloat(r.overallBand).toFixed(1) : '-';
       const cefr = r.cefrLevel || '-';
+
+      const hasFeedback = !!(r.task1Feedback || r.task2Feedback || (r.writingBand && parseFloat(r.writingBand) > 0));
+      const btnTextEl = document.getElementById('trfAiEvaluateBtnText');
+      if (btnTextEl) {
+        btnTextEl.innerText = hasFeedback ? '⚡ Re-Evaluate with AI' : '⚡ Evaluate Writing with AI';
+      }
+
+      const pendingWritingBanner = !hasFeedback ? `
+        <div style="margin:16px 0; padding:12px 16px; background:#fffbeb; border:1.5px solid #fde68a; border-left:4px solid #f59e0b; border-radius:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <div style="font-weight:800; font-size:13px; color:#b45309;">⚠️ Writing Script Evaluation Pending</div>
+            <div style="font-size:12px; color:#92400e; margin-top:2px;">Candidate responses are recorded. Click below to generate authentic band score and criteria-level feedback immediately.</div>
+          </div>
+          <button class="btn-exec btn-exec-warning btn-xs" onclick="triggerAiEvaluationFromTrfModal()">⚡ Run AI Evaluation Now</button>
+        </div>
+      ` : '';
 
       document.getElementById('trfPreviewContainer').innerHTML = `
         <div style="display:flex; flex-direction:column; gap:25px;">
@@ -1775,7 +1944,7 @@
               <tr>
                 <td colspan="2" style="border:1.5px solid #001f3f; padding:10px;">
                   <span style="font-size:10px; font-weight:bold; color:#64748b; text-transform:uppercase;">Full Name of Candidate</span>
-                  <div style="font-size:16px; font-weight:bold; text-transform:uppercase; color:#001f3f;">${escapeHtml(name)}</div>
+                  <div style="font-size:16px; font-weight:bold; text-transform:uppercase; color:#001f3f;">${escapeHtml(candidateName)}</div>
                 </td>
                 <td rowspan="3" style="border:1.5px solid #001f3f; width:120px; text-align:center; vertical-align:middle; padding:8px;">
                   <div style="border:1px dashed #cbd5e1; height:120px; display:flex; align-items:center; justify-content:center; font-size:10px; color:#94a3b8; font-weight:600;">PHOTO AREA</div>
@@ -1843,6 +2012,8 @@
               <div style="font-weight:bold; color:#001f3f; font-size:16px;">FEEDBACK & DETAILED ANALYSIS</div>
             </div>
 
+            ${pendingWritingBanner}
+
             <div style="margin-top:20px;">
               <h4 style="font-size:14px; font-weight:800; color:#001f3f; margin-bottom:6px;">Writing Task 1 Feedback:</h4>
               <div style="border-left:4px solid var(--uka-cyan); padding:12px; background:#f8fafc; font-size:13px; line-height:1.6; border-radius:0 6px 6px 0; white-space:pre-wrap;">${escapeHtml(r.task1Feedback) || 'Writing Task 1 feedback provided during assessment review.'}</div>
@@ -1865,8 +2036,19 @@
       `;
 
       // Buttons
-      document.getElementById('trfShareWhatsAppBtn').onclick = () => shareTrfWhatsApp(name, phone, r, lBand, rBand, wBand, sBand, over, cefr);
-      document.getElementById('trfDownloadPdfBtn').onclick = () => downloadResultPDF(name, r.mockID, r.passcode, lBand, r.listeningRaw, rBand, r.readingRaw, wBand, sBand, over, cefr, r.task1Feedback, r.task2Feedback, r.teacherRecommendation);
+      document.getElementById('trfShareWhatsAppBtn').onclick = () => shareTrfWhatsApp(candidateName, resolvedPhone, r, lBand, rBand, wBand, sBand, over, cefr);
+      document.getElementById('trfDownloadPdfBtn').onclick = () => downloadResultPDF(candidateName, r.mockID, r.passcode, lBand, r.listeningRaw, rBand, r.readingRaw, wBand, sBand, over, cefr, r.task1Feedback, r.task2Feedback, r.teacherRecommendation);
+
+      // Pre-render combined 2-page TRF image in background so clipboard copy is instant & focused on Share click
+      currentTrfData.imageBlob = null;
+      currentTrfData.imagePromise = prepareTrfImageBlob(candidateName, r, lBand, rBand, wBand, sBand, over, cefr)
+        .then(blob => {
+          if (currentTrfData && currentTrfData.r && String(currentTrfData.r.userDocId) === String(r.userDocId)) {
+            currentTrfData.imageBlob = blob;
+          }
+          return blob;
+        })
+        .catch(() => null);
 
       document.getElementById('trfModal').classList.add('active');
     }
@@ -1875,11 +2057,85 @@
       document.getElementById('trfModal').classList.remove('active');
     }
 
+    // 1-Click AI Writing Evaluation directly from TRF Modal (Instant Reactivity, In-Place DOM Re-Render, ZERO RELOAD!)
+    async function triggerAiEvaluationFromTrfModal() {
+      if (!currentTrfData || !currentTrfData.r || !currentTrfData.r.userDocId) {
+        return alert("Candidate record not loaded in TRF.");
+      }
+
+      const btn = document.getElementById('trfAiEvaluateBtn');
+      const origText = btn ? btn.innerHTML : '⚡ Evaluate Writing with AI';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `⏳ Evaluating with Gemini AI...`;
+      }
+
+      try {
+        showToast("Evaluating writing scripts with Gemini AI...", 3000);
+        const res = await fetch('/admin_advanced/ai_evaluate_writing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userDocId: currentTrfData.r.userDocId })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          return alert(data.error || "AI Evaluation failed");
+        }
+
+        const ai = data.aiResult;
+        const docId = currentTrfData.r.userDocId;
+        const updates = {
+          writingBand: data.writingBand,
+          overallBand: data.overallBand,
+          cefrLevel: data.cefrLevel,
+          task1Feedback: ai.task1.detailed_feedback,
+          task2Feedback: ai.task2.detailed_feedback,
+          teacherRecommendation: ai.teacherRecommendation
+        };
+        if (data.phone && !currentTrfData.phone) {
+          currentTrfData.phone = data.phone;
+          updates.phone = data.phone;
+        }
+        if (data.name && (!currentTrfData.name || currentTrfData.name === currentTrfData.r.candidateID)) {
+          currentTrfData.name = data.name;
+          updates.name = data.name;
+        }
+
+        const updatedR = syncRecordEverywhere(docId, updates);
+
+        // In-place instant re-render of open TRF modal (Zero Page Reload!)
+        showTrfPreviewModal(updatedR, currentTrfData.name, currentTrfData.phone);
+
+        showToast(`⚡ Writing Evaluation Completed! Writing Band: ${data.writingBand} | Overall: ${data.overallBand || 'Pending'}`, 4500);
+
+        // Silent background sync
+        loadRecentResults(currentResPage, true);
+        loadCandidates(currentCandPage, currentCandQuery, true);
+      } catch (err) {
+        alert("AI Evaluation Error: " + err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origText;
+        }
+      }
+    }
+
     // 2. Show Answers / Mistakes & Writing Breakdown Modal
     function showAnswersMistakesModal(r, name, phone) {
       currentAnsRecord = r;
-      document.getElementById('ansModalTitle').innerText = `Answer Script & Evaluation - ${name}`;
-      document.getElementById('ansCandName').innerText = `${name} (${r.candidateID || ''})`;
+      const candidateName = (name && name !== 'undefined') ? name : (r.name || 'Candidate');
+      const resolvedPhone = (phone && phone !== 'undefined') ? phone : (r.phone || '');
+      currentAnsRecord.phone = resolvedPhone;
+      currentAnsRecord.name = candidateName;
+
+      const ansPhoneInput = document.getElementById('ansPhoneInput');
+      if (ansPhoneInput) {
+        ansPhoneInput.value = resolvedPhone;
+      }
+
+      document.getElementById('ansModalTitle').innerText = `Answer Script & Evaluation - ${candidateName}`;
+      document.getElementById('ansCandName').innerText = `${candidateName} (${r.candidateID || ''})`;
       document.getElementById('ansMeta').innerText = `Mock: ${r.mockID} • Passcode: ${r.passcode} • Date: ${new Date(r.time).toLocaleDateString()}`;
 
       // Render Listening Mistakes
@@ -1912,7 +2168,7 @@
       if (rKeys.length === 0) {
         rBox.innerHTML = '<p style="color:var(--uka-emerald); font-size:0.88rem; font-weight:700;">Perfect score / No mistakes recorded!</p>';
       } else {
-        rBox.innerHTML = rKeys.map(q => {
+        rBox.innerHTML = lKeys.map ? rKeys.map(q => {
           const m = rMistakes[q];
           const userAns = Array.isArray(m['Your answer']) ? m['Your answer'].join(', ') : (m['Your answer'] || 'None');
           const correctAns = Array.isArray(m['Correct answer']) ? m['Correct answer'].join(' / ') : (m['Correct answer'] || '');
@@ -1923,7 +2179,7 @@
               <span>Correct Answer: <span class="ans-correct">${escapeHtml(correctAns)}</span></span>
             </div>
           `;
-        }).join('');
+        }).join('') : '';
       }
 
       // Render Writing Scripts
@@ -1958,6 +2214,17 @@
             <strong style="color:var(--uka-navy);">Strategic Recommendation:</strong>
             <p style="margin:4px 0 0; color:var(--text-body);">${escapeHtml(r.teacherRecommendation || 'Consistent practice advised.')}</p>
           </div>
+
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px; padding-top:10px; border-top:1px solid #e2e8f0; flex-wrap:wrap;">
+            <button class="btn-exec btn-exec-primary btn-xs" onclick="openTrfFromAnsModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              View Official TRF Form
+            </button>
+            <button class="btn-exec btn-exec-whatsapp btn-xs" onclick="shareTrfFromAnsModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+              Share TRF on WhatsApp
+            </button>
+          </div>
         `;
       } else {
         aiBox.style.display = 'none';
@@ -1965,7 +2232,8 @@
 
       // Share Answer Script on WhatsApp
       document.getElementById('ansShareWhatsAppBtn').onclick = () => {
-        shareAnswersWhatsApp(name, phone, r);
+        const pVal = document.getElementById('ansPhoneInput') ? document.getElementById('ansPhoneInput').value.trim() : resolvedPhone;
+        shareAnswersWhatsApp(candidateName, pVal, r);
       };
 
       document.getElementById('answersModal').classList.add('active');
@@ -1973,6 +2241,30 @@
 
     function closeAnswersModal() {
       document.getElementById('answersModal').classList.remove('active');
+    }
+
+    function openTrfFromAnsModal() {
+      if (!currentAnsRecord) return;
+      const name = currentAnsRecord.name || (activeCandObj && activeCandObj.name) || 'Candidate';
+      const pInput = document.getElementById('ansPhoneInput');
+      const phone = (pInput ? pInput.value.trim() : '') || currentAnsRecord.phone || '';
+      closeAnswersModal();
+      showTrfPreviewModal(currentAnsRecord, name, phone);
+    }
+
+    function shareTrfFromAnsModal() {
+      if (!currentAnsRecord) return;
+      const name = currentAnsRecord.name || (activeCandObj && activeCandObj.name) || 'Candidate';
+      const pInput = document.getElementById('ansPhoneInput');
+      const phone = (pInput ? pInput.value.trim() : '') || currentAnsRecord.phone || '';
+      const r = currentAnsRecord;
+      const lBand = r.listeningBand ? parseFloat(r.listeningBand).toFixed(1) : '-';
+      const rBand = r.readingBand ? parseFloat(r.readingBand).toFixed(1) : '-';
+      const wBand = r.writingBand ? parseFloat(r.writingBand).toFixed(1) : '-';
+      const sBand = r.speakingBand !== null && r.speakingBand !== undefined ? parseFloat(r.speakingBand).toFixed(1) : '-';
+      const over = r.overallBand ? parseFloat(r.overallBand).toFixed(1) : '-';
+      const cefr = r.cefrLevel || '-';
+      shareTrfWhatsApp(name, phone, r, lBand, rBand, wBand, sBand, over, cefr);
     }
 
     // 1-Click AI Writing Evaluation from Score Modal (Instant reactivity, auto-saves & updates UI with NO page reload)
@@ -2005,22 +2297,17 @@
         // Auto-save silently so scores are immediately persisted and overall band is re-calculated in one step!
         await saveScores(true);
 
-        // Update DOM elements in recent results table and candidate modal table right now!
-        const wriCell = document.getElementById(`res-wri-${userDocId}`);
-        if (wriCell) wriCell.innerHTML = `<strong>${data.writingBand.toFixed(1)}</strong>`;
-        const overCell = document.getElementById(`res-over-${userDocId}`);
-        if (overCell) overCell.innerHTML = `<span class="badge-band">${data.overallBand ? data.overallBand.toFixed(1) : '-'}</span>`;
-
-        const modWri = document.getElementById(`modal-wri-${userDocId}`);
-        if (modWri) modWri.innerHTML = `<strong>${data.writingBand.toFixed(1)}</strong>`;
-        const modOver = document.getElementById(`modal-over-${userDocId}`);
-        if (modOver) modOver.innerHTML = `<span class="badge-band">${data.overallBand ? data.overallBand.toFixed(1) : '-'}</span>`;
+        // Sync everywhere in-place (store, tables, candidate modal, open TRF/Answers modals)
+        syncRecordEverywhere(userDocId, {
+          writingBand: data.writingBand,
+          overallBand: data.overallBand,
+          cefrLevel: data.cefrLevel,
+          task1Feedback: ai.task1.detailed_feedback,
+          task2Feedback: ai.task2.detailed_feedback,
+          teacherRecommendation: ai.teacherRecommendation
+        });
 
         showToast(`⚡ AI Evaluation complete & score applied! Writing: ${data.writingBand} | Overall: ${data.overallBand || 'Pending Speaking'}`, 4000);
-
-        // Silent background sync with zero flicker
-        loadRecentResults(currentResPage, true);
-        loadCandidates(currentCandPage, currentCandQuery, true);
       } catch (err) {
         alert("AI Evaluation Error: " + err.message);
       } finally {
@@ -2029,7 +2316,7 @@
       }
     }
 
-    // 1-Click AI Writing Evaluation from Answers Modal
+    // 1-Click AI Writing Evaluation from Answers Modal (Smooth In-Place Rendering & Auto-Scroll)
     async function triggerAiEvaluationFromAnsModal() {
       if (!currentAnsRecord || !currentAnsRecord.userDocId) return alert("Candidate record not loaded.");
 
@@ -2052,9 +2339,16 @@
         const ai = data.aiResult;
         currentAnsRecord.writingBand = data.writingBand;
         currentAnsRecord.overallBand = data.overallBand;
+        currentAnsRecord.cefrLevel = data.cefrLevel;
         currentAnsRecord.task1Feedback = ai.task1.detailed_feedback;
         currentAnsRecord.task2Feedback = ai.task2.detailed_feedback;
         currentAnsRecord.teacherRecommendation = ai.teacherRecommendation;
+
+        if (data.phone && !currentAnsRecord.phone) {
+          currentAnsRecord.phone = data.phone;
+          const pInput = document.getElementById('ansPhoneInput');
+          if (pInput && !pInput.value) pInput.value = data.phone;
+        }
 
         // Render AI box inside answersModal
         const aiBox = document.getElementById('aiEvaluationAnsBox');
@@ -2103,31 +2397,33 @@
             <strong style="color:var(--uka-navy);">Strategic Recommendation:</strong>
             <p style="margin:4px 0 0; color:var(--text-body);">${escapeHtml(ai.teacherRecommendation)}</p>
           </div>
+
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px; padding-top:10px; border-top:1px solid #e2e8f0; flex-wrap:wrap;">
+            <button class="btn-exec btn-exec-primary btn-xs" onclick="openTrfFromAnsModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              View Updated TRF Certificate
+            </button>
+            <button class="btn-exec btn-exec-whatsapp btn-xs" onclick="shareTrfFromAnsModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+              Share TRF on WhatsApp
+            </button>
+          </div>
         `;
 
-        // Update DOM cells immediately in both tables
+        // Smoothly scroll down to the evaluation breakdown so the admin instantly sees it!
+        aiBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+        // Sync everywhere in-place (store, tables, candidate modal, TRF modal)
         const docId = currentAnsRecord.userDocId;
-        const wriCell = document.getElementById(`res-wri-${docId}`);
-        if (wriCell) wriCell.innerHTML = `<strong>${data.writingBand.toFixed(1)}</strong>`;
-        const overCell = document.getElementById(`res-over-${docId}`);
-        if (overCell) overCell.innerHTML = `<span class="badge-band">${data.overallBand ? data.overallBand.toFixed(1) : '-'}</span>`;
-
-        const modWri = document.getElementById(`modal-wri-${docId}`);
-        if (modWri) modWri.innerHTML = `<strong>${data.writingBand.toFixed(1)}</strong>`;
-        const modOver = document.getElementById(`modal-over-${docId}`);
-        if (modOver) modOver.innerHTML = `<span class="badge-band">${data.overallBand ? data.overallBand.toFixed(1) : '-'}</span>`;
-
-        if (activeCandObj && activeCandObj.results) {
-          const item = activeCandObj.results.find(x => String(x.userDocId) === String(docId));
-          if (item) {
-            item.writingBand = data.writingBand;
-            item.overallBand = data.overallBand;
-            item.cefrLevel = data.cefrLevel;
-            item.task1Feedback = ai.task1.detailed_feedback;
-            item.task2Feedback = ai.task2.detailed_feedback;
-            item.teacherRecommendation = ai.teacherRecommendation;
-          }
-        }
+        syncRecordEverywhere(docId, {
+          writingBand: data.writingBand,
+          overallBand: data.overallBand,
+          cefrLevel: data.cefrLevel,
+          task1Feedback: ai.task1.detailed_feedback,
+          task2Feedback: ai.task2.detailed_feedback,
+          teacherRecommendation: ai.teacherRecommendation,
+          phone: currentAnsRecord.phone
+        });
 
         showToast(`⚡ AI Writing Evaluation completed! Writing Band: ${data.writingBand}`, 4000);
         loadRecentResults(currentResPage, true);
@@ -2140,75 +2436,128 @@
       }
     }
 
-    // Share TRF on WhatsApp (Direct PDF share via Web Share API or Clipboard Copy + WhatsApp - NO auto-download to admin PC!)
+    function populateTrfPdfTemplate(name, mockID, pass, dateVal, lBand, lRaw, rBand, rRaw, wBand, sBand, over, cefr, feed1, feed2, teacherRec) {
+      document.getElementById('pdfOutName').innerText = (name || 'CANDIDATE').toUpperCase();
+      document.getElementById('pdfOutType').innerText = 'ACADEMIC';
+      document.getElementById('pdfOutPass').innerText = pass || 'UKA-MOCK';
+      document.getElementById('pdfOutDate').innerText = dateVal ? new Date(dateVal).toLocaleDateString('en-GB') : new Date().toLocaleDateString('en-GB');
+
+      document.getElementById('pdfOutL').innerText = lBand > 0 ? parseFloat(lBand).toFixed(1) : '-';
+      document.getElementById('pdfRawL').innerText = lRaw ? `(${lRaw}/40)` : '';
+      document.getElementById('pdfOutR').innerText = rBand > 0 ? parseFloat(rBand).toFixed(1) : '-';
+      document.getElementById('pdfRawR').innerText = rRaw ? `(${rRaw}/40)` : '';
+      document.getElementById('pdfOutW').innerText = wBand > 0 ? parseFloat(wBand).toFixed(1) : '-';
+      document.getElementById('pdfOutS').innerText = sBand !== '-' && sBand !== null && sBand !== undefined ? parseFloat(sBand).toFixed(1) : '-';
+      document.getElementById('pdfOutOver').innerText = over || '-';
+      document.getElementById('pdfOutCEFR').innerText = cefr || '-';
+
+      document.getElementById('pdfOutFeed1').innerText = feed1 || 'Writing Task 1 feedback provided during examination review.';
+      document.getElementById('pdfOutFeed2').innerText = feed2 || 'Writing Task 2 feedback provided during examination review.';
+      document.getElementById('pdfOutRec').innerText = teacherRec || 'Consistent practice on task achievement, lexical resource, and grammatical accuracy is advised.';
+    }
+
+    async function prepareTrfImageBlob(name, r, lBand, rBand, wBand, sBand, over, cefr) {
+      if (!window.html2canvas) return null;
+      populateTrfPdfTemplate(
+        name, r.mockID, r.passcode, r.time,
+        lBand, r.listeningRaw, rBand, r.readingRaw,
+        wBand, sBand, over, cefr,
+        r.task1Feedback, r.task2Feedback, r.teacherRecommendation
+      );
+
+      const page1 = document.getElementById('pdfPage1');
+      const page2 = document.getElementById('pdfPage2');
+      if (!page1 || !page2) return null;
+
+      const [canvas1, canvas2] = await Promise.all([
+        html2canvas(page1, { scale: 1.5, useCORS: true, logging: false, backgroundColor: '#ffffff' }),
+        html2canvas(page2, { scale: 1.5, useCORS: true, logging: false, backgroundColor: '#ffffff' })
+      ]);
+
+      const gap = 16;
+      const combined = document.createElement('canvas');
+      combined.width = Math.max(canvas1.width, canvas2.width);
+      combined.height = canvas1.height + gap + canvas2.height;
+
+      const ctx = combined.getContext('2d');
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0, 0, combined.width, combined.height);
+      ctx.drawImage(canvas1, 0, 0);
+      ctx.drawImage(canvas2, 0, canvas1.height + gap);
+
+      return new Promise(resolve => combined.toBlob(blob => resolve(blob), 'image/png'));
+    }
+
+    // Share TRF on WhatsApp (Copies 2-Page TRF image to clipboard while focused, then opens WhatsApp send box with pre-filled text)
     async function shareTrfWhatsApp(name, phone, r, l, rBand, w, s, over, cefr) {
-      const publicUrl = `${window.location.origin}/admin_advanced/trf_public/${r.userDocId}`;
-      const msg = `🎓 *UKA Technical IELTS Mock Assessment Result*\n\n👤 *Candidate:* ${name}\n📝 *Mock Exam:* ${r.mockID}\n🔑 *Passcode:* ${r.passcode}\n📅 *Date:* ${new Date(r.time).toLocaleDateString('en-GB')}\n\n📊 *Official IELTS Band Scores:*\n• 🎧 *Listening Band:* ${l} (${r.listeningRaw || 0}/40)\n• 📖 *Reading Band:* ${rBand} (${r.readingRaw || 0}/40)\n• ✍️ *Writing Band:* ${w}\n• 🗣️ *Speaking Band:* ${s}\n━━━━━━━━━━━━━━━━━━━━\n🏆 *OVERALL BAND SCORE: ${over}* (CEFR: ${cefr})\n\n📄 *Official 2-Page Verified TRF PDF Link:*\n${publicUrl}\n\nBest regards,\n*UKA Technical Institute Assessment Division*`;
+      // 1. Resolve candidate's phone number
+      const pInput = document.getElementById('trfPhoneInput');
+      let rawPhone = (pInput ? pInput.value.trim() : '') || (phone && phone !== 'undefined' ? phone : '') || (r && r.phone) || '';
+      let waPhone = formatWaPhone(rawPhone);
 
-      showToast("Preparing Official TRF document...", 2000);
-
-      try {
-        const page1 = document.getElementById('pdfPage1');
-        const page2 = document.getElementById('pdfPage2');
-
-        document.getElementById('pdfOutName').innerText = (name || 'CANDIDATE').toUpperCase();
-        document.getElementById('pdfOutType').innerText = 'ACADEMIC';
-        document.getElementById('pdfOutPass').innerText = r.passcode || 'UKA-MOCK';
-        document.getElementById('pdfOutDate').innerText = new Date(r.time).toLocaleDateString('en-GB');
-        document.getElementById('pdfOutL').innerText = l > 0 ? parseFloat(l).toFixed(1) : '-';
-        document.getElementById('pdfRawL').innerText = r.listeningRaw ? `(${r.listeningRaw}/40)` : '';
-        document.getElementById('pdfOutR').innerText = rBand > 0 ? parseFloat(rBand).toFixed(1) : '-';
-        document.getElementById('pdfRawR').innerText = r.readingRaw ? `(${r.readingRaw}/40)` : '';
-        document.getElementById('pdfOutW').innerText = w > 0 ? parseFloat(w).toFixed(1) : '-';
-        document.getElementById('pdfOutS').innerText = s !== '-' ? parseFloat(s).toFixed(1) : '-';
-        document.getElementById('pdfOutOver').innerText = over || '-';
-        document.getElementById('pdfOutCEFR').innerText = cefr || '-';
-        document.getElementById('pdfOutFeed1').innerText = r.task1Feedback || 'Writing Task 1 feedback provided during examination review.';
-        document.getElementById('pdfOutFeed2').innerText = r.task2Feedback || 'Writing Task 2 feedback provided during examination review.';
-        document.getElementById('pdfOutRec').innerText = r.teacherRecommendation || 'Consistent practice on task achievement, lexical resource, and grammatical accuracy is advised.';
-
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const canvas1 = await html2canvas(page1, { scale: 2 });
-        pdf.addImage(canvas1.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 210, 297);
-        pdf.addPage();
-        const canvas2 = await html2canvas(page2, { scale: 2 });
-        pdf.addImage(canvas2.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 210, 297);
-
-        const pdfBlob = pdf.output('blob');
-        const pdfFile = new File([pdfBlob], `UKA_TRF_${name.replace(/\s+/g, '_')}_${r.mockID}.pdf`, { type: 'application/pdf' });
-
-        // If Web Share API supports file sharing directly (mobile or supported desktop)
-        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-          await navigator.share({
-            title: `IELTS TRF - ${name}`,
-            text: msg,
-            files: [pdfFile]
-          });
-          return;
-        }
-
-        // On Desktop / WhatsApp Web: Copy visual TRF document image to clipboard for instant Ctrl+V pasting in WhatsApp!
-        if (canvas1.toBlob && navigator.clipboard && navigator.clipboard.write) {
-          canvas1.toBlob(async (imgBlob) => {
-            try {
-              await navigator.clipboard.write([new ClipboardItem({ 'image/png': imgBlob })]);
-              showToast("📋 TRF Document copied to clipboard! Just press Ctrl+V in WhatsApp to send image!", 4500);
-            } catch (clipErr) {
-              console.warn("Clipboard write failed", clipErr);
-            }
-            const waUrl = `https://wa.me/88${cleanPhone(phone)}?text=${encodeURIComponent(msg)}`;
-            window.open(waUrl, '_blank');
-          });
-          return;
-        }
-      } catch (err) {
-        console.warn("Direct file/image share preparation fallback:", err);
+      if (!waPhone) {
+        const entered = prompt("Please enter candidate's WhatsApp Phone Number (e.g. 017XXXXXXXX):", "");
+        if (!entered) return;
+        rawPhone = entered.trim();
+        waPhone = formatWaPhone(rawPhone);
+        if (pInput) pInput.value = rawPhone;
       }
 
-      // Fallback: Open WhatsApp with full breakdown & permanent public PDF link
-      const url = `https://wa.me/88${cleanPhone(phone)}?text=${encodeURIComponent(msg)}`;
-      window.open(url, '_blank');
+      // Auto-save phone to MongoDB if updated
+      if (rawPhone && r && r.userDocId) {
+        fetch('/admin_advanced/update_candidate_phone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userDocId: r.userDocId, candidateID: r.candidateID, phone: rawPhone })
+        }).catch(() => {});
+      }
+
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const publicUrl = `${window.location.origin}/admin_advanced/trf_public/${r.userDocId}`;
+      const linkSection = !isLocal ? `\n\n*Official 2-Page Verified TRF Link:*\n${publicUrl}` : `\n\n[Official 2-Page Verified TRF Attached]`;
+
+      // Clean ASCII & Standard Unicode formatting (100% immune to WhatsApp URL encoding replacement characters)
+      const msg = `*UKA Technical IELTS Mock Assessment Result*\n\n*Candidate:* ${name}\n*Mock Exam:* ${r.mockID}\n*Passcode:* ${r.passcode}\n*Date:* ${new Date(r.time).toLocaleDateString('en-GB')}\n\n*Official IELTS Band Scores:*\n- Listening Band: ${l} (${r.listeningRaw || 0}/40)\n- Reading Band: ${rBand} (${r.readingRaw || 0}/40)\n- Writing Band: ${w}\n- Speaking Band: ${s}\n------------------------------------\n*OVERALL BAND SCORE: ${over}* (CEFR: ${cefr})${linkSection}\n\nBest regards,\n*UKA Technical Institute Assessment Division*`;
+
+      // 2. Copy 2-page TRF image to clipboard BEFORE opening WhatsApp tab (while this page still has focus!)
+      let imageCopied = false;
+      try {
+        let imgBlob = (currentTrfData && currentTrfData.r && String(currentTrfData.r.userDocId) === String(r.userDocId) && currentTrfData.imageBlob)
+          ? currentTrfData.imageBlob
+          : null;
+
+        if (!imgBlob && currentTrfData && currentTrfData.imagePromise) {
+          showToast("⏳ Preparing 2-Page TRF copy...", 2000);
+          imgBlob = await currentTrfData.imagePromise;
+        }
+        if (!imgBlob) {
+          imgBlob = await prepareTrfImageBlob(name, r, l, rBand, w, s, over, cefr);
+        }
+
+        if (imgBlob && navigator.clipboard && navigator.clipboard.write) {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': imgBlob })]);
+          imageCopied = true;
+        }
+      } catch (clipErr) {
+        console.warn("TRF clipboard image copy failed:", clipErr);
+      }
+
+      // 3. Open WhatsApp Web directly into candidate's chat send box with pre-filled text
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      const waUrl = isMobile
+        ? `https://api.whatsapp.com/send?phone=${waPhone}&text=${encodeURIComponent(msg)}`
+        : `https://web.whatsapp.com/send?phone=${waPhone}&text=${encodeURIComponent(msg)}`;
+
+      const waWin = window.open(waUrl, '_blank');
+      if (!waWin) {
+        window.location.href = waUrl;
+      }
+
+      if (imageCopied) {
+        showToast(`📋 TRF কপি হয়েছে! WhatsApp-এ গিয়ে Ctrl+V চাপুন — টেক্সট ও TRF দুটোই চলে যাবে!`, 5500);
+      } else {
+        showToast(`🚀 WhatsApp send box opening for ${waPhone}...`, 3500);
+      }
     }
 
     // Multi-Page A4 PDF Generation Engine with Natural Granular Snapping (No giant gaps!)
@@ -2579,56 +2928,70 @@
       `;
     }
 
-    // Share Answer Script on WhatsApp (Direct multi-page A4 PDF share via Web Share API or Clipboard Copy + WhatsApp - NO auto-download to admin PC!)
+    // Share Answer Script on WhatsApp (Instant Synchronous Open + Auto-Phone Format - Zero Popup Block, Zero Manual Typing!)
     async function shareAnswersWhatsApp(name, phone, r) {
+      const inputEl = document.getElementById('ansPhoneInput');
+      let rawPhone = (inputEl ? inputEl.value.trim() : '') || (phone && phone !== 'undefined' ? phone : '') || (r && r.phone) || '';
+      let cleanWaPhone = formatWaPhone(rawPhone);
+
+      if (!cleanWaPhone) {
+        const entered = prompt("Please enter candidate's WhatsApp Phone Number (e.g. 017XXXXXXXX):", "");
+        if (!entered) return;
+        rawPhone = entered.trim();
+        cleanWaPhone = formatWaPhone(rawPhone);
+        if (inputEl) inputEl.value = rawPhone;
+      }
+
+      if (rawPhone && r && r.userDocId) {
+        fetch('/admin_advanced/update_candidate_phone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userDocId: r.userDocId, candidateID: r.candidateID, phone: rawPhone })
+        }).catch(() => {});
+      }
+
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
       const publicUrl = `${window.location.origin}/admin_advanced/answers_public/${r.userDocId}`;
       const lBand = r.listeningBand ? parseFloat(r.listeningBand).toFixed(1) : '-';
       const rBand = r.readingBand ? parseFloat(r.readingBand).toFixed(1) : '-';
-      const wBand = r.writingBand ? parseFloat(r.writingBand).toFixed(1) : '-';
+      const wBand = (r.writingBand !== null && r.writingBand !== undefined && r.writingBand !== "") ? parseFloat(r.writingBand).toFixed(1) : '-';
       const sBand = (r.speakingBand !== null && r.speakingBand !== undefined) ? parseFloat(r.speakingBand).toFixed(1) : 'Pending';
+      const linkSection = !isLocal ? `\n\n*View & Download Full Multi-Page A4 Answer Script PDF:*\n${publicUrl}` : `\n\n[Official Multi-Page A4 Answer Script PDF Attached]`;
 
-      const msg = `📝 *UKA Technical IELTS Mock Exam Answer Script & Evaluation*\n\n👤 *Candidate:* ${name}\n📝 *Mock Test:* ${r.mockID}\n🔑 *Passcode:* ${r.passcode}\n\n📊 *Module Overview:*\n• 🎧 Listening: ${r.listeningRaw || 0}/40 (Band ${lBand})\n• 📖 Reading: ${r.readingRaw || 0}/40 (Band ${rBand})\n• ✍️ Writing Band: ${wBand}\n• 🗣️ Speaking Band: ${sBand}\n\n📑 *View & Download Full Multi-Page A4 Answer Script PDF:*\n${publicUrl}\n\nBest regards,\n*UKA Technical Assessment Division*`;
+      const msg = `*UKA Technical IELTS Mock Exam Answer Script & Evaluation*\n\n*Candidate:* ${name}\n*Mock Test:* ${r.mockID}\n*Passcode:* ${r.passcode}\n\n*Module Overview:*\n- Listening: ${r.listeningRaw || 0}/40 (Band ${lBand})\n- Reading: ${r.readingRaw || 0}/40 (Band ${rBand})\n- Writing Band: ${wBand}\n- Speaking Band: ${sBand}${linkSection}\n\nBest regards,\n*UKA Technical Assessment Division*`;
 
-      showToast("Preparing Official Multi-Page Answer Script document...", 2500);
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      const waUrl = isMobile 
+        ? `https://api.whatsapp.com/send?phone=${cleanWaPhone}&text=${encodeURIComponent(msg)}`
+        : `https://web.whatsapp.com/send?phone=${cleanWaPhone}&text=${encodeURIComponent(msg)}`;
 
+      const waWin = window.open(waUrl, '_blank');
+      if (!waWin) {
+        window.location.href = waUrl;
+      }
+
+      showToast(`🚀 WhatsApp send box opening for ${cleanWaPhone}...`, 3500);
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msg).catch(() => {});
+      }
+
+      // Non-blocking background image copy
       try {
         populateAnsScriptTemplate(r, name);
         const element = document.getElementById('ansScriptExportDoc');
-        const pdf = await generateMultiPageA4Pdf(element);
-
-        const pdfBlob = pdf.output('blob');
-        const pdfFile = new File([pdfBlob], `UKA_Answer_Script_${name.replace(/\s+/g, '_')}_${r.mockID}.pdf`, { type: 'application/pdf' });
-
-        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-          await navigator.share({
-            title: `Answer Script & Evaluation - ${name}`,
-            text: msg,
-            files: [pdfFile]
-          });
-          return;
+        if (element && window.html2canvas && navigator.clipboard && navigator.clipboard.write) {
+          html2canvas(element, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(canvas => {
+            canvas.toBlob(blob => {
+              if (blob) {
+                navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => {
+                  showToast("📋 Official Document copied to clipboard! Just press Ctrl+V in WhatsApp to send image!", 4500);
+                }).catch(() => {});
+              }
+            });
+          }).catch(() => {});
         }
-
-        // On Desktop: Render visual document to clipboard so user can press Ctrl+V in WhatsApp
-        const canvas = await html2canvas(element, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
-        if (canvas.toBlob && navigator.clipboard && navigator.clipboard.write) {
-          canvas.toBlob(async (imgBlob) => {
-            try {
-              await navigator.clipboard.write([new ClipboardItem({ 'image/png': imgBlob })]);
-              showToast("📋 Official Document copied to clipboard! Just press Ctrl+V in WhatsApp to send image!", 4500);
-            } catch (clipErr) {
-              console.warn("Clipboard write failed", clipErr);
-            }
-            const waUrl = `https://wa.me/88${cleanPhone(phone)}?text=${encodeURIComponent(msg)}`;
-            window.open(waUrl, '_blank');
-          });
-          return;
-        }
-      } catch (err) {
-        console.warn("Answer script share fallback:", err);
-      }
-
-      const url = `https://wa.me/88${cleanPhone(phone)}?text=${encodeURIComponent(msg)}`;
-      window.open(url, '_blank');
+      } catch (err) {}
     }
 
     // Download Answer Script PDF (Explicitly triggered when admin clicks "Download Script PDF")
@@ -2756,63 +3119,25 @@
           return;
         }
 
-        // 1. Live Instant DOM Update for Recent Results Table
+        // Sync everywhere in-place (store, tables, candidate modal, open modals)
         const spkVal = (data.speakingBand !== null && data.speakingBand !== undefined) ? Number(data.speakingBand).toFixed(1) : '-';
         const wriVal = (data.writingBand !== null && data.writingBand !== undefined && Number(data.writingBand) > 0) ? Number(data.writingBand).toFixed(1) : '-';
         const overVal = data.overallBand ? Number(data.overallBand).toFixed(1) : '-';
 
-        const resSpk = document.getElementById(`res-spk-${userDocId}`);
-        if (resSpk) {
-          resSpk.innerHTML = spkVal !== '-'
-            ? `<strong style="color:var(--uka-emerald); cursor:pointer;" title="Click to edit score" onclick='openScoreModal("${userDocId}", ${JSON.stringify(data).replace(/'/g, "&apos;")})'>${spkVal} ✎</strong>`
-            : `<button class="btn-xs btn-exec-outline" onclick='openScoreModal("${userDocId}", ${JSON.stringify(data).replace(/'/g, "&apos;")})'>+ Score</button>`;
-        }
-        const resWri = document.getElementById(`res-wri-${userDocId}`);
-        if (resWri) {
-          resWri.innerHTML = `<strong>${wriVal}</strong>`;
-        }
-        const resOver = document.getElementById(`res-over-${userDocId}`);
-        if (resOver) {
-          resOver.innerHTML = `<span class="badge-band">${overVal}</span>`;
-        }
+        const updatedR = syncRecordEverywhere(userDocId, {
+          speakingBand: data.speakingBand,
+          writingBand: data.writingBand,
+          overallBand: data.overallBand,
+          cefrLevel: data.cefrLevel,
+          task1Feedback: data.task1Feedback,
+          task2Feedback: data.task2Feedback,
+          teacherRecommendation: data.teacherRecommendation
+        });
 
-        // 2. Live Instant DOM Update for Candidate Modal Table
-        const modSpk = document.getElementById(`modal-spk-${userDocId}`);
-        if (modSpk) {
-          modSpk.innerHTML = spkVal !== '-'
-            ? `<strong style="color:var(--uka-cyan-dark); cursor:pointer;" title="Click to edit score" onclick='openScoreModal("${userDocId}", ${JSON.stringify(data).replace(/'/g, "&apos;")})'>${spkVal} ✎</strong>`
-            : `<button class="btn-xs btn-exec-outline" onclick='openScoreModal("${userDocId}", ${JSON.stringify(data).replace(/'/g, "&apos;")})'>+ Score</button>`;
-        }
-        const modWri = document.getElementById(`modal-wri-${userDocId}`);
-        if (modWri) {
-          modWri.innerHTML = `<strong>${wriVal}</strong>`;
-        }
-        const modOver = document.getElementById(`modal-over-${userDocId}`);
-        if (modOver) {
-          modOver.innerHTML = `<span class="badge-band">${overVal}</span>`;
-        }
-
-        // 3. Keep internal objects in memory synchronized so TRF and Answer Script modals update instantly
-        if (activeCandObj && activeCandObj.results) {
-          const item = activeCandObj.results.find(x => String(x.userDocId) === String(userDocId));
-          if (item) {
-            item.speakingBand = data.speakingBand;
-            item.writingBand = data.writingBand;
-            item.overallBand = data.overallBand;
-            item.cefrLevel = data.cefrLevel;
-            item.task1Feedback = data.task1Feedback;
-            item.task2Feedback = data.task2Feedback;
-            item.teacherRecommendation = data.teacherRecommendation;
-          }
-        }
-        if (currentAnsRecord && String(currentAnsRecord.userDocId) === String(userDocId)) {
-          currentAnsRecord.speakingBand = data.speakingBand;
-          currentAnsRecord.writingBand = data.writingBand;
-          currentAnsRecord.overallBand = data.overallBand;
-          currentAnsRecord.cefrLevel = data.cefrLevel;
-          currentAnsRecord.task1Feedback = data.task1Feedback;
-          currentAnsRecord.task2Feedback = data.task2Feedback;
-          currentAnsRecord.teacherRecommendation = data.teacherRecommendation;
+        // If TRF modal is currently open for this record, re-render it live in-place
+        const trfModalEl = document.getElementById('trfModal');
+        if (trfModalEl && trfModalEl.classList.contains('active') && currentTrfData && currentTrfData.r && String(currentTrfData.r.userDocId) === String(userDocId)) {
+          showTrfPreviewModal(updatedR, currentTrfData.name, currentTrfData.phone);
         }
 
         if (!silent) {
@@ -2832,23 +3157,7 @@
     async function downloadResultPDF(name, mockID, pass, lBand, lRaw, rBand, rRaw, wBand, sBand, over, cefr, feed1, feed2, teacherRec) {
       showToast("Generating High Quality 2-Page Official TRF PDF...", 2500);
 
-      document.getElementById('pdfOutName').innerText = (name || 'CANDIDATE').toUpperCase();
-      document.getElementById('pdfOutType').innerText = 'ACADEMIC';
-      document.getElementById('pdfOutPass').innerText = pass || 'UKA-MOCK';
-      document.getElementById('pdfOutDate').innerText = new Date().toLocaleDateString('en-GB');
-
-      document.getElementById('pdfOutL').innerText = lBand > 0 ? parseFloat(lBand).toFixed(1) : '-';
-      document.getElementById('pdfRawL').innerText = lRaw ? `(${lRaw}/40)` : '';
-      document.getElementById('pdfOutR').innerText = rBand > 0 ? parseFloat(rBand).toFixed(1) : '-';
-      document.getElementById('pdfRawR').innerText = rRaw ? `(${rRaw}/40)` : '';
-      document.getElementById('pdfOutW').innerText = wBand > 0 ? parseFloat(wBand).toFixed(1) : '-';
-      document.getElementById('pdfOutS').innerText = sBand !== '-' ? parseFloat(sBand).toFixed(1) : '-';
-      document.getElementById('pdfOutOver').innerText = over || '-';
-      document.getElementById('pdfOutCEFR').innerText = cefr || '-';
-
-      document.getElementById('pdfOutFeed1').innerText = feed1 || 'Writing Task 1 feedback provided during examination review.';
-      document.getElementById('pdfOutFeed2').innerText = feed2 || 'Writing Task 2 feedback provided during examination review.';
-      document.getElementById('pdfOutRec').innerText = teacherRec || 'Consistent practice on task achievement, lexical resource, and grammatical accuracy is advised.';
+      populateTrfPdfTemplate(name, mockID, pass, new Date(), lBand, lRaw, rBand, rRaw, wBand, sBand, over, cefr, feed1, feed2, teacherRec);
 
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF('p', 'mm', 'a4');
@@ -2867,8 +3176,18 @@
       showToast("TRF PDF Export Complete!");
     }
 
+    function formatWaPhone(p) {
+      if (!p) return '';
+      let digits = String(p).replace(/\D/g, '');
+      if (!digits) return '';
+      if (digits.startsWith('8801') && digits.length === 13) return digits;
+      if (digits.startsWith('01') && digits.length === 11) return '88' + digits;
+      if (digits.startsWith('1') && digits.length === 10) return '880' + digits;
+      if (digits.startsWith('881') && digits.length === 12) return '880' + digits.substring(2);
+      return digits;
+    }
     function cleanPhone(p) {
-      return (p || '').replace(/\D/g, '').replace(/^88/, '');
+      return formatWaPhone(p);
     }
     function escapeHtml(s) {
       return (s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);

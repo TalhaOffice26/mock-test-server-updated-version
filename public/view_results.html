@@ -19,35 +19,94 @@ p.lead{margin:0;color:var(--muted);font-size:13px;}
 main.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;}
 @media(max-width:760px){main.grid{grid-template-columns:1fr;}}
 .card{background:var(--card);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);border:1px solid var(--light);box-sizing:border-box;max-width:100%;overflow-wrap:break-word;}
-.section-title{display:flex;justify-content:space-between;margin-bottom:12px;}
-.section-title h2{margin:0;font-size:16px;}
-.score{font-weight:700;color:var(--accent);font-size:20px;}
+.section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.section-title h2{margin:0;font-size:17px;}
+.score{font-weight:800;color:var(--accent);font-size:18px;background:#f5f3ff;padding:4px 10px;border-radius:8px;border:1px solid #e9d5ff;}
+.score-summary-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px;}
+.stat-pills-group{display:flex;gap:8px;flex-wrap:wrap;}
+.stat-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;font-size:12.5px;font-weight:700;}
+.stat-pill.correct{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;}
+.stat-pill.wrong{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;}
+.filter-tabs{display:flex;gap:4px;background:#f3f4f6;padding:3px;border-radius:8px;}
+.filter-tab{border:none;background:transparent;padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:700;color:#4b5563;cursor:pointer;transition:all 0.15s;}
+.filter-tab.active{background:#ffffff;color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,0.1);}
+.mistakes-list{list-style:none;padding:0;margin:0;max-height:540px;overflow-y:auto;padding-right:4px;}
 .mistake-item {
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--light);
-  border-radius: 8px;
-  background-color: #f9f9f9;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background-color: #ffffff;
   box-sizing: border-box;
   word-break: break-word;
   overflow-wrap: anywhere;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+}
+.mistake-item.is-correct {
+  border-left: 4px solid #10b981;
+  background-color: #f9fefb;
+}
+.mistake-item.is-wrong {
+  border-left: 4px solid #ef4444;
+  background-color: #fffafa;
+}
+
+.mistake-item .q-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
 }
 
 .mistake-item .q-key {
-  font-weight: 600;
-  margin-bottom: 6px;
+  font-weight: 800;
+  font-size: 13px;
+  color: var(--accent);
+  background: #f3f4f6;
+  padding: 2px 8px;
+  border-radius: 6px;
 }
+.status-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.status-badge.correct { background: #d1fae5; color: #065f46; }
+.status-badge.wrong { background: #fee2e2; color: #991b1b; }
 
 .mistake-item .answer-block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 10px;
-  background: #eeeeee;
-  border-radius: 6px;
+  gap: 6px;
   font-size: 13px;
   word-break: break-word;
   overflow-wrap: anywhere;
+}
+
+.ans-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  line-height: 1.4;
+}
+.ans-row.wrong {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+.ans-row.correct {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-weight: 600;
+}
+.ans-label {
+  font-weight: 700;
+  min-width: 105px;
+  flex-shrink: 0;
 }
 .muted{color:var(--muted);font-size:13px;}
 .writing-wrap{grid-column:1/-1;max-width:100%;box-sizing:border-box;}
@@ -203,6 +262,47 @@ footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px;}
     border-radius: 4px;
     cursor: pointer;
 }
+.top-bands-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+@media(max-width:760px){ .top-bands-grid{ grid-template-columns: repeat(2, 1fr); } }
+.band-stat-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.band-stat-card.overall {
+  background: linear-gradient(135deg, var(--accent), #5b2e82);
+  color: #ffffff;
+  border: none;
+}
+.band-stat-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+}
+.band-stat-card.overall .band-stat-label { color: rgba(255,255,255,0.85); }
+.band-stat-value {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.band-stat-card.overall .band-stat-value { color: #ffffff; }
+.band-stat-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.band-stat-card.overall .band-stat-sub { color: rgba(255,255,255,0.85); }
 </style>
 </head>
 <body>
@@ -217,7 +317,7 @@ footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px;}
       <div class="logo">IELTS</div>
       <div>
         <h1 id="mockID">IELTS Results — Viewer</h1>
-        <p class="lead">Read-only view of Listening, Reading and Writing performance</p>
+        <p class="lead">Listening, Reading and AI-Evaluated Writing performance</p>
       </div>
     </div>
     <div style="text-align:right">
@@ -225,16 +325,42 @@ footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px;}
     </div>
   </header>
 
+  <!-- Top Band Scores Overview (Listening, Reading, Writing, Overall) -->
+  <section class="top-bands-grid" id="topBandsGrid">
+    <div class="band-stat-card">
+      <div class="band-stat-label">🎧 Listening Band</div>
+      <div class="band-stat-value" id="topListeningBand">—</div>
+      <div class="band-stat-sub" id="topListeningRaw">Raw: — / 40</div>
+    </div>
+    <div class="band-stat-card">
+      <div class="band-stat-label">📖 Reading Band</div>
+      <div class="band-stat-value" id="topReadingBand">—</div>
+      <div class="band-stat-sub" id="topReadingRaw">Raw: — / 40</div>
+    </div>
+    <div class="band-stat-card">
+      <div class="band-stat-label">✍️ Writing Band</div>
+      <div class="band-stat-value" id="topWritingBand">Pending</div>
+      <div class="band-stat-sub" id="topWritingSub">Click Evaluate below</div>
+    </div>
+    <div class="band-stat-card overall">
+      <div class="band-stat-label">🏆 Overall Band</div>
+      <div class="band-stat-value" id="topOverallBand">—</div>
+      <div class="band-stat-sub" id="topCefrLevel">CEFR: —</div>
+    </div>
+  </section>
+
   <main class="grid">
     <section class="card">
       <div class="section-title"><h2>Listening</h2><div class="score" id="listeningScore">—</div></div>
-      <div class="muted">Mistakes</div>
+      <div class="score-summary-bar" id="listeningSummary"></div>
+      <div class="muted" style="margin-bottom:8px; font-weight:600;">Mistakes &amp; Correct Answers</div>
       <ul class="mistakes-list" id="listeningMistakes"></ul>
     </section>
 
     <section class="card">
       <div class="section-title"><h2>Reading</h2><div class="score" id="readingScore">—</div></div>
-      <div class="muted">Mistakes</div>
+      <div class="score-summary-bar" id="readingSummary"></div>
+      <div class="muted" style="margin-bottom:8px; font-weight:600;">Mistakes &amp; Correct Answers</div>
       <ul class="mistakes-list" id="readingMistakes"></ul>
     </section>
 
@@ -306,46 +432,88 @@ async function getBase64FromUrl(url) {
         return null;
     }
 }
-// --- NEW EVALUATION FUNCTION ---
+// --- FREE GEMINI AI WRITING EVALUATION FUNCTION ---
 document.getElementById('evaluateBtn').addEventListener('click', runEvaluation);
 async function runEvaluation() {
     const loader = document.getElementById('loadingOverlay');
+    const evalBtn = document.getElementById('evaluateBtn');
     loader.style.display = 'flex';
-    
+    evalBtn.disabled = true;
+
     // Clear old feedback
     document.querySelectorAll('.feedback-section').forEach(el => el.remove());
 
     try {
-        const imgUrl = document.getElementById('task1Image').src;
-        const base64Image = await getBase64FromUrl(imgUrl);
-
-        // Prepare ONE payload for BOTH tasks
-        const payload = {
-            task1_text: document.getElementById('task1Answer').innerText,
-            task1_image: base64Image,
-            task2_text: document.getElementById('task2Answer').innerText
-        };
-
-        const response = await fetch("http://caboose.proxy.rlwy.net:30618/analyze", {
+        const response = await fetch("/admin_orgs/ai_evaluate_writing", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
+            body: JSON.stringify({ passcode: candidatePasscode })
         });
 
         const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "AI Evaluation failed");
 
-        if (response.status !== 200) throw new Error(data.detail || "Server Error");
+        const ai = data.aiResult;
 
-        // Render both sections using the data returned (data.task1 and data.task2)
-        renderFeedbackUI(data.task1, 'task1Answer', 'Task 1');
-        renderFeedbackUI(data.task2, 'task2Answer', 'Task 2');
+        // Update Top Band Score Summary Banner live without page reload!
+        updateTopBandCards({
+          listeningRaw: candidateDataMockInformation?.listening?.score,
+          readingRaw: candidateDataMockInformation?.reading?.score,
+          listeningBand: data.listeningBand,
+          readingBand: data.readingBand,
+          writingBand: data.writingBand,
+          overallBand: data.overallBand,
+          cefrLevel: data.cefrLevel
+        });
+
+        renderFeedbackUI({
+          band_score: ai.task1.band,
+          criteria_scores: ai.task1.criteria || {},
+          detailed_feedback: ai.task1.detailed_feedback,
+          errors: [],
+          suggestions: ai.teacherRecommendation ? [ai.teacherRecommendation] : []
+        }, 'task1Answer', 'Task 1');
+
+        renderFeedbackUI({
+          band_score: ai.task2.band,
+          criteria_scores: ai.task2.criteria || {},
+          detailed_feedback: ai.task2.detailed_feedback,
+          errors: [],
+          suggestions: ai.teacherRecommendation ? [ai.teacherRecommendation] : []
+        }, 'task2Answer', 'Task 2');
 
     } catch (e) {
         console.error(e);
         alert("Evaluation failed: " + e.message);
     } finally {
         loader.style.display = 'none';
+        evalBtn.disabled = false;
     }
+}
+
+function updateTopBandCards(bands) {
+  if (!bands) return;
+  const lRaw = bands.listeningRaw ?? 0;
+  const rRaw = bands.readingRaw ?? 0;
+  const lBandEl = document.getElementById('topListeningBand');
+  const lRawEl = document.getElementById('topListeningRaw');
+  if (lBandEl) lBandEl.textContent = bands.listeningBand > 0 ? Number(bands.listeningBand).toFixed(1) : '—';
+  if (lRawEl) lRawEl.textContent = `Correct: ${lRaw} / 40`;
+
+  const rBandEl = document.getElementById('topReadingBand');
+  const rRawEl = document.getElementById('topReadingRaw');
+  if (rBandEl) rBandEl.textContent = bands.readingBand > 0 ? Number(bands.readingBand).toFixed(1) : '—';
+  if (rRawEl) rRawEl.textContent = `Correct: ${rRaw} / 40`;
+
+  const wBandEl = document.getElementById('topWritingBand');
+  const wSubEl = document.getElementById('topWritingSub');
+  if (wBandEl) wBandEl.textContent = bands.writingBand > 0 ? Number(bands.writingBand).toFixed(1) : 'Pending';
+  if (wSubEl) wSubEl.textContent = bands.writingBand > 0 ? 'AI Evaluated (Gemini)' : 'Click Evaluate below';
+
+  const oBandEl = document.getElementById('topOverallBand');
+  const cefrEl = document.getElementById('topCefrLevel');
+  if (oBandEl) oBandEl.textContent = bands.overallBand > 0 ? Number(bands.overallBand).toFixed(1) : '—';
+  if (cefrEl) cefrEl.textContent = `CEFR: ${bands.cefrLevel || '—'}`;
 }
 
 function renderFeedbackUI(data, targetId, title) {
@@ -470,61 +638,200 @@ function renderFeedbackUI(data, targetId, title) {
 
   function el(id){ return document.getElementById(id); }
 
-  function renderMistakesList(container, mistakes){
-  container.innerHTML = '';
-  
-  if(!mistakes || Object.keys(mistakes).length === 0){
-    const li = document.createElement('li'); 
-    li.className = 'muted'; 
-    li.textContent = 'No mistakes recorded.'; 
-    container.appendChild(li);
-    return;
+  function formatAnswerVal(val, fallback) {
+    if (Array.isArray(val)) return val.length ? val.join(', ') : fallback;
+    if (val === undefined || val === null || String(val).trim() === '') return fallback;
+    return String(val);
   }
 
-  Object.entries(mistakes).forEach(([key, obj]) => {
-    const li = document.createElement('li');
-    li.className = 'mistake-item';
-
-    const qKey = document.createElement('div');
-    qKey.className = 'q-key';
-    qKey.textContent = key;
-    li.appendChild(qKey);
-
-    const answerBlock = document.createElement('div');
-    answerBlock.className = 'answer-block';
-
-    const yourAnswer = document.createElement('div');
-    yourAnswer.textContent = `Your Answer   : ${obj["Your answer"] ?? '-'}`;
-    answerBlock.appendChild(yourAnswer);
-
-    const correctAnswer = document.createElement('div');
-    correctAnswer.textContent = `Correct Answer: ${obj["Correct answer"] ?? '-'}`;
-    answerBlock.appendChild(correctAnswer);
-
-    li.appendChild(answerBlock);
-    container.appendChild(li);
-  });
+  function renderSummaryBar(container, scoreVal, mistakes, listContainerId) {
+    if (!container) return;
+    const mistakeCount = mistakes ? Object.keys(mistakes).length : 0;
+    const correctCount = (typeof scoreVal === 'number' && !isNaN(scoreVal)) ? scoreVal : 0;
+    container.innerHTML = `
+      <div class="stat-pills-group">
+        <span class="stat-pill correct">&#10003; Correct: ${correctCount} / 40</span>
+        <span class="stat-pill wrong">&#10005; Mistakes: ${mistakeCount}</span>
+      </div>
+      <div class="filter-tabs" data-target="${listContainerId}">
+        <button type="button" class="filter-tab active" onclick="filterQuestionList('${listContainerId}', 'all', this)">All</button>
+        <button type="button" class="filter-tab" onclick="filterQuestionList('${listContainerId}', 'correct', this)">Correct</button>
+        <button type="button" class="filter-tab" onclick="filterQuestionList('${listContainerId}', 'wrong', this)">Mistakes</button>
+      </div>
+    `;
   }
 
-  function populateUI(testData, data, passcode){
+  window.filterQuestionList = function(listId, mode, btn) {
+    const tabGroup = btn.parentElement;
+    if (tabGroup) {
+      tabGroup.querySelectorAll('.filter-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    const ul = el(listId);
+    if (!ul) return;
+    ul.querySelectorAll('li.mistake-item').forEach(li => {
+      if (mode === 'all') {
+        li.style.display = '';
+      } else if (mode === 'correct') {
+        li.style.display = li.classList.contains('is-correct') ? '' : 'none';
+      } else if (mode === 'wrong') {
+        li.style.display = li.classList.contains('is-wrong') ? '' : 'none';
+      }
+    });
+  };
+
+  function findMistakeForKey(mistakesObj, qKey) {
+    if (!mistakesObj) return null;
+    if (mistakesObj[qKey]) return mistakesObj[qKey];
+    if (mistakesObj[`Q${qKey}`]) return mistakesObj[`Q${qKey}`];
+    const clean = String(qKey).replace(/^Q/i, '');
+    if (mistakesObj[clean]) return mistakesObj[clean];
+    return null;
+  }
+
+  function renderMistakesList(container, mistakes, officialAnswers){
+    container.innerHTML = '';
+    const mObj = mistakes || {};
+    const ansObj = officialAnswers || {};
+
+    // Merge all question keys from officialAnswers and mistakes (normalized without leading Q)
+    const keySet = new Set([
+      ...Object.keys(ansObj).map(k => String(k).replace(/^Q/i, '')),
+      ...Object.keys(mObj).map(k => String(k).replace(/^Q/i, ''))
+    ]);
+    const sortedKeys = Array.from(keySet).sort((a, b) => {
+      const na = parseInt(a, 10) || 0;
+      const nb = parseInt(b, 10) || 0;
+      return na - nb;
+    });
+
+    if (sortedKeys.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'ans-row correct';
+      li.style.padding = '10px 12px';
+      li.textContent = '✓ Perfect Score! No mistakes recorded.';
+      container.appendChild(li);
+      return;
+    }
+
+    sortedKeys.forEach((key) => {
+      const mistakeData = findMistakeForKey(mObj, key);
+      const isWrong = !!mistakeData;
+
+      const li = document.createElement('li');
+      li.className = `mistake-item ${isWrong ? 'is-wrong' : 'is-correct'}`;
+
+      const qHeader = document.createElement('div');
+      qHeader.className = 'q-header';
+
+      const qKey = document.createElement('span');
+      qKey.className = 'q-key';
+      qKey.textContent = `Question ${String(key).replace(/^Q/i, '')}`;
+      qHeader.appendChild(qKey);
+
+      const badge = document.createElement('span');
+      badge.className = `status-badge ${isWrong ? 'wrong' : 'correct'}`;
+      badge.textContent = isWrong ? '✕ Mistake' : '✓ Correct';
+      qHeader.appendChild(badge);
+
+      li.appendChild(qHeader);
+
+      const answerBlock = document.createElement('div');
+      answerBlock.className = 'answer-block';
+
+      if (isWrong) {
+        const yourAnswer = document.createElement('div');
+        yourAnswer.className = 'ans-row wrong';
+        const yourLabel = document.createElement('span');
+        yourLabel.className = 'ans-label';
+        yourLabel.textContent = '✕ Your Answer:';
+        const yourVal = document.createElement('span');
+        yourVal.textContent = formatAnswerVal(mistakeData["Your answer"], '(Blank / No Answer)');
+        yourAnswer.appendChild(yourLabel);
+        yourAnswer.appendChild(yourVal);
+        answerBlock.appendChild(yourAnswer);
+
+        const correctAnswer = document.createElement('div');
+        correctAnswer.className = 'ans-row correct';
+        const correctLabel = document.createElement('span');
+        correctLabel.className = 'ans-label';
+        correctLabel.textContent = '✓ Correct Answer:';
+        const correctVal = document.createElement('span');
+        correctVal.textContent = formatAnswerVal(mistakeData["Correct answer"] || ansObj[key], '-');
+        correctAnswer.appendChild(correctLabel);
+        correctAnswer.appendChild(correctVal);
+        answerBlock.appendChild(correctAnswer);
+      } else {
+        const correctAnswer = document.createElement('div');
+        correctAnswer.className = 'ans-row correct';
+        const correctLabel = document.createElement('span');
+        correctLabel.className = 'ans-label';
+        correctLabel.textContent = '✓ Correct Answer:';
+        const correctVal = document.createElement('span');
+        correctVal.textContent = formatAnswerVal(ansObj[key], 'Matched');
+        correctAnswer.appendChild(correctLabel);
+        correctAnswer.appendChild(correctVal);
+        answerBlock.appendChild(correctAnswer);
+      }
+
+      li.appendChild(answerBlock);
+      container.appendChild(li);
+    });
+  }
+
+  function populateUI(testData, data, passcode, fullCandidateData){
     el('passcodeMeta').textContent = 'Passcode: ' + (passcode||'—');
-    el('listeningScore').textContent = data.listening?.score ?? '—';
-    renderMistakesList(el('listeningMistakes'), data.listening?.mistakes);
-    el('readingScore').textContent = data.reading?.score ?? '—';
-    renderMistakesList(el('readingMistakes'), data.reading?.mistakes);
+    const lScore = data.listening?.score;
+    const rScore = data.reading?.score;
+    const lAnswers = testData?.listening?.answers || {};
+    const rAnswers = testData?.reading?.answers || {};
 
+    const bands = fullCandidateData?.computedBands || {};
+    updateTopBandCards({
+      listeningRaw: lScore,
+      readingRaw: rScore,
+      listeningBand: bands.listeningBand || 0,
+      readingBand: bands.readingBand || 0,
+      writingBand: bands.writingBand || (data.writing && data.writing.band) || 0,
+      overallBand: bands.overallBand || 0,
+      cefrLevel: bands.cefrLevel || '—'
+    });
 
+    el('listeningScore').textContent = (lScore !== undefined && lScore !== null) ? `${lScore} / 40` : '—';
+    renderSummaryBar(el('listeningSummary'), lScore, data.listening?.mistakes, 'listeningMistakes');
+    renderMistakesList(el('listeningMistakes'), data.listening?.mistakes, lAnswers);
+
+    el('readingScore').textContent = (rScore !== undefined && rScore !== null) ? `${rScore} / 40` : '—';
+    renderSummaryBar(el('readingSummary'), rScore, data.reading?.mistakes, 'readingMistakes');
+    renderMistakesList(el('readingMistakes'), data.reading?.mistakes, rAnswers);
 
     el('task1Image').src = testData.writing.questions[0].image[0] ?? '';
     el('task1Question').innerHTML = testData.writing.questions[0].question;
     el('task1Answer').innerHTML = data.writing.writingInputs["part-1"] ?? '';
 
-
     el('task2Question').innerHTML = testData.writing.questions[1].question;
     el('task2Answer').innerHTML = data.writing.writingInputs["part-2"] ?? '';
+
+    // If Writing was already evaluated earlier, show saved feedback automatically
+    if (data.task1Feedback || data.task2Feedback) {
+      renderFeedbackUI({
+        band_score: (data.writing && data.writing.band) || 0,
+        criteria_scores: {},
+        detailed_feedback: data.task1Feedback || '',
+        errors: [],
+        suggestions: data.teacherRecommendation ? [data.teacherRecommendation] : []
+      }, 'task1Answer', 'Task 1');
+      renderFeedbackUI({
+        band_score: (data.writing && data.writing.band) || 0,
+        criteria_scores: {},
+        detailed_feedback: data.task2Feedback || '',
+        errors: [],
+        suggestions: data.teacherRecommendation ? [data.teacherRecommendation] : []
+      }, 'task2Answer', 'Task 2');
+    }
   }
 
-  populateUI(testData, candidateDataMockInformation, candidatePasscode);
+  populateUI(testData, candidateDataMockInformation, candidatePasscode, candidateData);
 
 
   const { jsPDF } = window.jspdf; // Make jsPDF available

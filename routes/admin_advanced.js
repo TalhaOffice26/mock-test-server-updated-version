@@ -5,6 +5,7 @@ const passCodes = require("../models/passcodes");
 const User = require("../FrontPage/Backend/models/User");
 const AddAdmin = require("../models/admin_orgs");
 const TestQuestions = require("../models/testQuestion");
+const CandidateAccount = require("../models/CandidateAccount");
 const { calculateBand, calculateOverallBand } = require("../services/ieltsCalculator");
 const { evaluateIeltsWriting } = require("../services/aiEvaluationService");
 
@@ -284,6 +285,12 @@ router.get("/candidates_list", requireAdmin, async (req, res) => {
       }
 
       const cand = candidateMap.get(id);
+      if (!cand.phone && rec.phone) {
+        cand.phone = rec.phone;
+      }
+      if ((!cand.name || cand.name === id.replace(`${org_name}-roll-`, "")) && rec.name) {
+        cand.name = rec.name;
+      }
       if (rec.time && new Date(rec.time) > new Date(cand.lastActiveTime)) {
         cand.lastActiveTime = rec.time;
       }
@@ -316,6 +323,8 @@ router.get("/candidates_list", requireAdmin, async (req, res) => {
 
           cand.results.push({
             userDocId: rec._id,
+            name: cand.name,
+            phone: cand.phone,
             mockID: mock.mockID || "Mock Test",
             passcode: rec.passcode,
             time: rec.time,
@@ -337,6 +346,33 @@ router.get("/candidates_list", requireAdmin, async (req, res) => {
         });
       }
     });
+
+    // Enrich any candidates with missing phone from CandidateAccount
+    const missingCandIds = Array.from(candidateMap.values())
+      .filter((c) => !c.phone)
+      .map((c) => c.candidateID);
+    if (missingCandIds.length > 0) {
+      try {
+        const accounts = await CandidateAccount.find({
+          candidateId: { $in: missingCandIds }
+        })
+          .select("candidateId name phone")
+          .lean();
+        accounts.forEach((acc) => {
+          const c = candidateMap.get(acc.candidateId);
+          if (c) {
+            if (!c.phone && acc.phone) c.phone = acc.phone;
+            if ((!c.name || c.name === acc.candidateId) && acc.name) c.name = acc.name;
+            c.results.forEach((r) => {
+              if (!r.phone) r.phone = c.phone;
+              if (!r.name) r.name = c.name;
+            });
+          }
+        });
+      } catch (e) {
+        console.error("CandidateAccount lookup error:", e.message);
+      }
+    }
 
     // Sort candidates by most recent activity
     const candidateList = Array.from(candidateMap.values()).sort(
@@ -386,6 +422,45 @@ router.get("/recent_results", requireAdmin, async (req, res) => {
         .lean()
     ]);
 
+    // Batch enrich missing phone or name from CandidateAccount or sibling User records
+    const userIdsWithMissingPhone = usedUsers.filter(u => !u.phone).map(u => u.username).filter(Boolean);
+    const passcodesWithMissingPhone = usedUsers.filter(u => !u.phone).map(u => u.passcode).filter(Boolean);
+    
+    let candAccMap = new Map();
+    if (userIdsWithMissingPhone.length > 0 || passcodesWithMissingPhone.length > 0) {
+      try {
+        const [accs, siblingUsers] = await Promise.all([
+          CandidateAccount.find({
+            $or: [
+              { candidateId: { $in: userIdsWithMissingPhone } },
+              { "passcodes.code": { $in: passcodesWithMissingPhone } }
+            ]
+          }).select("candidateId name phone passcodes").lean(),
+          User.find({
+            username: { $in: userIdsWithMissingPhone },
+            phone: { $exists: true, $ne: "" }
+          }).select("username name phone").lean()
+        ]);
+
+        accs.forEach(a => {
+          if (a.candidateId) candAccMap.set(a.candidateId, a);
+          if (a.passcodes) {
+            a.passcodes.forEach(p => {
+              if (p.code) candAccMap.set(p.code, a);
+            });
+          }
+        });
+
+        siblingUsers.forEach(su => {
+          if (!candAccMap.has(su.username)) {
+            candAccMap.set(su.username, { phone: su.phone, name: su.name });
+          }
+        });
+      } catch (e) {
+        console.error("Enrichment error:", e.message);
+      }
+    }
+
     const totalPages = Math.ceil(totalResults / limit) || 1;
 
     const results = usedUsers.map((u) => {
@@ -400,11 +475,15 @@ router.get("/recent_results", requireAdmin, async (req, res) => {
 
       const { overallBand, cefrLevel } = calculateOverallBand(lBand, rBand, wBand, sBand);
 
+      const matchedAcc = candAccMap.get(u.username) || candAccMap.get(u.passcode) || {};
+      const resolvedPhone = u.phone || matchedAcc.phone || "";
+      const resolvedName = u.name || matchedAcc.name || u.username.replace(`${org_name}-roll-`, "");
+
       return {
         userDocId: u._id,
         candidateID: u.username,
-        name: u.name || u.username.replace(`${org_name}-roll-`, ""),
-        phone: u.phone || "",
+        name: resolvedName,
+        phone: resolvedPhone,
         passcode: u.passcode,
         level: u.level || "Free",
         mockID: mockInfo.mockID || "Mock Test",
@@ -501,6 +580,7 @@ router.post("/update_scores", requireAdmin, async (req, res) => {
 // 6.1. Real AI Writing Evaluation Endpoint (Google Gemini 3.5 Flash)
 router.post("/ai_evaluate_writing", requireAdmin, async (req, res) => {
   try {
+    const org_name = (req.session && req.session.admin) ? req.session.admin.admin_name : "ukatech";
     const { userDocId } = req.body;
     const user = await User.findById(userDocId);
     if (!user) {
@@ -544,21 +624,66 @@ router.post("/ai_evaluate_writing", requireAdmin, async (req, res) => {
     user.markModified("mockInformation");
     await user.save();
 
+    // Resolve name and phone if missing
+    let resName = user.name || user.username.replace(`${org_name}-roll-`, "");
+    let resPhone = user.phone || "";
+    if (!resPhone) {
+      try {
+        const ca = await CandidateAccount.findOne({
+          $or: [{ candidateId: user.username }, { "passcodes.code": user.passcode }]
+        }).select("name phone").lean();
+        if (ca) {
+          if (ca.phone) resPhone = ca.phone;
+          if (ca.name) resName = ca.name;
+        }
+      } catch (e) {}
+    }
+
     return res.json({
       success: true,
       message: "AI Evaluation successfully completed & saved!",
       userDocId: user._id,
       candidateID: user.username,
+      name: resName,
+      phone: resPhone,
       writingBand: wBand,
       speakingBand: sBand,
       listeningBand: lBand,
       readingBand: rBand,
       overallBand,
       cefrLevel,
+      task1Feedback: aiResult.task1.detailed_feedback,
+      task2Feedback: aiResult.task2.detailed_feedback,
+      teacherRecommendation: aiResult.teacherRecommendation,
       aiResult
     });
   } catch (err) {
     console.error("AI Evaluation Route Error:", err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// 6.2. Quick Update Candidate Phone (Persisted in User & CandidateAccount)
+router.post("/update_candidate_phone", requireAdmin, async (req, res) => {
+  try {
+    const { userDocId, candidateID, phone } = req.body;
+    const cleanP = (phone || "").trim();
+    if (!cleanP) {
+      return res.status(400).json({ error: "Phone number cannot be empty." });
+    }
+
+    if (userDocId) {
+      await User.findByIdAndUpdate(userDocId, { phone: cleanP });
+    }
+    if (candidateID) {
+      await Promise.all([
+        User.updateMany({ username: candidateID }, { phone: cleanP }),
+        CandidateAccount.updateOne({ candidateId: candidateID }, { phone: cleanP })
+      ]);
+    }
+
+    return res.json({ success: true, message: "Phone number updated successfully.", phone: cleanP });
+  } catch (err) {
     return res.status(500).json({ error: err.message });
   }
 });
